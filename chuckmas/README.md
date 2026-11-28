@@ -18,4 +18,4 @@ You will be prompted to enter a room name; enter the name of the folder you just
 
 From there, explore the game, and wrap gifts for your people. Once a gift is wrapped, it is stored in your device; you are safe to terminate chuckmas.ck without losing the gift you just wrapped, as next time you run chuckmas.ck and enter the same room, the gift will be there waiting for you and your friend!
 
-See demo video: [Link Text](placeholder)
+See [demo video](placeholder)
