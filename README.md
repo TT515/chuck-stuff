@@ -9,8 +9,10 @@ bagua_harmony_sequencer - Nov. 3, 2026
 
 * to run bagua_harmony_sequencer.ck, make sure the OCBR.tff file is placed in the same folder as bagua_harmony_sequencer.ck
 
-chuckmas.ck - Nov. 18, 2026 
+chuck-chat.ck - Nov. 11 2026
 
-* to run chuckmas.ck, unzip assets.zip and place in same folder as chuckmas.ck
+chuckmas.ck - Nov. 27, 2026 
+
+* to run chuckmas.ck, see README in chuckmas/ folder
 
 ChuGL programs
