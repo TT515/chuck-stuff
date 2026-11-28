@@ -4,6 +4,18 @@ These are projects made by me with ChucK, the audio programming language. They w
 
 I would like to thank their support as well as my peers for the completion of these projects, featuring **Merry Chuckmas**, a platform for sharing gift letters and soundbites to each other; **BAGUA Harmony Sequencer**, a music sequencer that focuses on change in harmony; and **FFruiT Ninja**, a Fruit-Ninja-like game except the player uses audio as their "blade".
 
+Merry Chuckmas: [Video Demo](placeholder); Nov. 2026
+![Alt Text](assets/chuckmas.png)
+
+Bagua Chord Sequencer: [Video Demo](https://www.youtube.com/watch?v=c7t7XpvFdZo); Nov. 2026
+![Alt Text](assets/bagua.jpg)
+
+FFruiT Ninja: [Video Demo](https://www.youtube.com/watch?v=0zG5-IR_CEg); Oct. 2026
+![Alt Text](assets/fruit_ninja.png)
+
+a completely normal piano: my first ChucK project; Sept. 2026
+![Alt Text](assets/piano.png)
+
 To run the scripts, first download ChucK here: https://chuck.stanford.edu/release/. Then follow the instructions below, and to run a .ck script, run on its parent directory: 
 
 ```
@@ -23,5 +35,3 @@ bagua_harmony_sequencer - Nov. 3, 2026
 chuckmas.ck - Nov. 27, 2026 
 
 * to run chuckmas.ck, see README in chuckmas/ folder
-
-ChuGL programs
