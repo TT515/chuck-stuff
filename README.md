@@ -20,6 +20,8 @@ a completely normal piano: my first ChucK project; Sept. 2026
 
 ![Alt Text](assets/piano.png)
 
+## Instructions
+
 To run the scripts, first download ChucK here: https://chuck.stanford.edu/release/. Then follow the instructions below, and to run a .ck script, run on its parent directory: 
 
 ```
