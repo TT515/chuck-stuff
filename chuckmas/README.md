@@ -1,4 +1,4 @@
-##Merry Chuckmas: a ChucK Game for Sharing Love
+## Merry Chuckmas: a ChucK Game for Sharing Love
 
 Requirements: Install ChucK 1.5.5 or later, and then install Chodash. Follow instructions from the following links: https://chuck.stanford.edu/release/ and https://ccrma.stanford.edu/~brendan/chodash/ .
 
