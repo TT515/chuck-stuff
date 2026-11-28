@@ -1,4 +1,4 @@
-![alt text](assets/screenshot1.jpg)
+![alt text](assets/screenshot1.png)
 
 ## Merry Chuckmas: a ChucK Game for Sharing Love
 
