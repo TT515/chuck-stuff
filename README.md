@@ -6,7 +6,7 @@ I would like to thank their support as well as my peers for the completion of th
 
 Merry Chuckmas: [Video Demo](placeholder); Nov. 2026 
 
-![Alt Text](assets/chuckmas.png)
+![Alt Text](assets/screenshot1.png)
 
 Bagua Chord Sequencer: [Video Demo](https://www.youtube.com/watch?v=c7t7XpvFdZo); Nov. 2026
 
