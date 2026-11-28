@@ -7,7 +7,7 @@ To run the game, download chuckmas.ck, the entire assets/ folder, and the rooms/
 From the parent directory, run 
 
 ```
-"chuck chuckmas.ck"
+chuck chuckmas.ck
 ```
 
 You will be prompted to enter a room name; enter the name of the folder you just named ("sunflower"); the folder that contains subfolders 0-4. From there, explore the game, and wrap gifts for your people. Once a gift is wrapped, it is stored in your device; you are safe to terminate chuckmas.ck without losing the gift you just wrapped, as next time you run chuckmas.ck and enter the same room, the gift will be there waiting for you and your friend!
