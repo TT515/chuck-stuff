@@ -5,8 +5,7 @@ These are projects made by me with ChucK, the audio programming language. They w
 I would like to thank their support as well as my peers for the completion of these projects, featuring **Merry Chuckmas**, a platform for sharing gift letters and soundbites to each other; **BAGUA Harmony Sequencer**, a music sequencer that focuses on change in harmony; and **FFruiT Ninja**, a Fruit-Ninja-like game except the player uses audio as their "blade".
 
 Merry Chuckmas: [Video Demo](placeholder); Nov. 2026
-![Alt Text](assets/chuckmas.png)
-
+![Alt Text](assets/chuckmas.jpg)
 Bagua Chord Sequencer: [Video Demo](https://www.youtube.com/watch?v=c7t7XpvFdZo); Nov. 2026
 ![Alt Text](assets/bagua.jpg)
 
