@@ -18,6 +18,6 @@ You will be prompted to enter a room name; enter the name of the folder you just
 
 From there, explore the game, and wrap gifts for your people. Once a gift is wrapped, it is stored in your device; you are safe to terminate chuckmas.ck without losing the gift you just wrapped, as next time you run chuckmas.ck and enter the same room, the gift will be there waiting for you and your friend!
 
-To change the background music, replace assets/bgm.wav with a .wav file of your preference, and also rename it bgm.wav and place it in the assets/ directory. Or you can name the .wav file something else and change the path for background music in the chuckmas.ck script.
+To change the background music, replace assets/bgm.wav with a .wav file of your preference, and also rename it bgm.wav and place it in the assets/ directory. Or you can name the .wav file something else and change the path for background music in the chuckmas.ck script (Line 85).
 
 See [demo video](https://www.youtube.com/watch?v=xCO2YhsnwcQ)
