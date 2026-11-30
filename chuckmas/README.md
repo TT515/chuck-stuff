@@ -20,4 +20,4 @@ From there, explore the game, and wrap gifts for your people. Once a gift is wra
 
 To change the background music, replace assets/bgm.wav with a .wav file of your preference, and also rename it bgm.wav and place it in the assets/ directory. Or you can name the .wav file something else and change the path for background music in the chuckmas.ck script.
 
-See [demo video](placeholder)
+See [demo video](https://www.youtube.com/watch?v=xCO2YhsnwcQ)
