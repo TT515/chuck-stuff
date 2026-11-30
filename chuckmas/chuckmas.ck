@@ -86,6 +86,8 @@ LiSa bgm("assets/bgm.wav") => dac; // background music
 
 fun playMusic() // play background music
 {
+    a => now; // wait until user enters name before playing music
+    
     while(true)
     {
         1000::ms => bgm.rampUp;
