@@ -9,92 +9,131 @@
 @import "chodash"; // GOAT
 
 FileIO helloIO; // needed
+WvOut helloWAV; // needed for exporting .wav files
 
 GWindow.fullscreen(); // full screen
 GG.camera().orthographic(); // 2d scene, set camera to orthographic
 
-// Let the user enter room name first
-GGen enterPage --> GG.scene();
-GCube firstBox --> enterPage;
-firstBox.color(@(0,0.1,0));
-firstBox.sca(25).scaZ(0.012).posZ(-0.02);
-TextField firstTF(3) --> enterPage;
-firstTF.pos(@(-1.5,0.0,0.5));
-firstTF.placeholder("Enter room name").showBox(true);
-firstTF.font("./assets/Venite.ttf");
-firstTF.color(@(0,1,0)).boxColor(@(0.3,0,0));
-firstTF.sca(1.2);
-
-enterPage.posZ(4);
-
-global Event a; // wait for user to enter room name
+// global variables
 global string roomName; // room name
+global Event a; // wait for user to enter room name
+global Event b; // triggered when it's time to play piano
+global Event c; // triggered by person closing gift
+global Event d; // triggered by person exiting recording page
+global Event e; // triggered by person opening a loaded gift
+global Event f; // triggered by person exiting viewing a gift
+global Event g; // triggered by person opening a gift card
+global Event h; // triggered by person opening recording GUI of a gift
+global Event i; // triggered by person opening a gift audio
+global Event j; // triggered by person editing an empty gift
 1 => global int inProg; // whether there is an event in progress
-
-class triggerA extends Chommand
-{
-    fun void run()
-    {
-        a.broadcast();
-    }
-}
-firstTF.onSubmit(new triggerA());
-
-// Prompt user to enter room name before taking any action
-fun entrance()
-{
-    a => now;
-
-    firstTF.text() => roomName;
-    0 => inProg;
-    enterPage.sca(0);
-
-    // Add gift tags to scene
-    gift gift1(0) --> GG.scene();
-    gift gift2(1) --> GG.scene();
-    gift gift3(2) --> GG.scene();
-    gift gift4(3) --> GG.scene();
-    gift gift5(4) --> GG.scene();
-    gift1.pos(@(-1.5,-3.1,1.1));
-    gift2.pos(@(-0.9,-2.4,1.1));
-    gift3.pos(@(0.3,-2.05,1.1));
-    gift4.pos(@(0.57,-2.9,1.1));
-    gift5.pos(@(1.1,-3.1,1.1));
-
-    // Entrance interface
-    gift1.onClick(new openGiftBox(gift1));
-    gift2.onClick(new openGiftBox(gift2));
-    gift3.onClick(new openGiftBox(gift3));
-    gift4.onClick(new openGiftBox(gift4));
-    gift5.onClick(new openGiftBox(gift5));
-    // And scale commands, of course
-    gift1.onHover(new ScaleCommand(gift1, 1.2));
-    gift1.onLeave(new ScaleCommand(gift1, 1.0));
-    gift2.onHover(new ScaleCommand(gift2, 1.2));
-    gift2.onLeave(new ScaleCommand(gift2, 1.0));
-    gift3.onHover(new ScaleCommand(gift3, 1.2));
-    gift3.onLeave(new ScaleCommand(gift3, 1.0));
-    gift4.onHover(new ScaleCommand(gift4, 1.2));
-    gift4.onLeave(new ScaleCommand(gift4, 1.0));
-    gift5.onHover(new ScaleCommand(gift5, 1.2));
-    gift5.onLeave(new ScaleCommand(gift5, 1.0));
-}
-
-spork ~entrance();
-
+0 => global int stop; // track if the user hits stop
+0 => global int isRecording; // track if the user is recording
+0 => global int tempFull; // track if the LiSa temp object has anything stored
+0 => global int submit; // tracks if the user submitted their changes
+0 => global int visTime; // For visualizer
+0 => global int yesPiano; // keep playing?
+gift @ curGift; // tracks which gift was selected (probably most important line of entire script)
+LiSa temp() => dac; // Interface for recording (also very important)
 LiSa bgm("assets/bgm.wav") => dac; // background music
+20::second => temp.duration => dur tempDur; // track temp's duration
 
-fun playMusic() // play background music
+// Visualizer stuff; from Sndpeek-minimal.ck
+// window size
+1024 => int WINDOW_SIZE;
+// y position of waveform
+0 => float WAVEFORM_Y;
+// width of waveform and spectrum display
+7.6 => float DISPLAY_WIDTH;
+
+// waveform renderer
+GGen sndpeek;
+GLines waveform --> sndpeek; waveform.width(.01); waveform.posZ(3);
+// translate up
+waveform.posY(WAVEFORM_Y);
+// Box containing waveform
+GPlane sndpeekBox --> sndpeek;
+sndpeekBox.scaY(3.6);
+sndpeekBox.scaX(DISPLAY_WIDTH);
+sndpeekBox.posZ(1.4);
+sndpeekBox.color(@(0,0,0));
+// Box containing live waveform
+GPlane sndpeekLiveBox;
+sndpeekLiveBox.scaY(3.6);
+sndpeekLiveBox.scaX(DISPLAY_WIDTH);
+sndpeekLiveBox.posZ(1.5);
+sndpeekLiveBox.color(@(0.1,0,0));
+
+Flip accum => blackhole;
+PoleZero dcbloke => FFT fft => blackhole;
+// set DC blocker
+.95 => dcbloke.blockZero;
+// set size of flip
+WINDOW_SIZE => accum.size;
+// set window type and size
+Windowing.hann(WINDOW_SIZE) => fft.window;
+// set FFT size (will automatically zero pad)
+WINDOW_SIZE*2 => fft.size;
+// get a reference for our window for visual tapering of the waveform
+Windowing.hann(WINDOW_SIZE) @=> float window[];
+
+// sample array
+float samples[0];
+// FFT response
+complex response[0];
+vec2 positions[WINDOW_SIZE];
+
+// map audio buffer to 3D positions (from sndpeek.ck)
+fun void map2waveform( float in[], vec2 out[] )
 {
-    while(true)
+    if( in.size() != out.size() )
     {
-        1000::ms => bgm.rampUp;
-        bgm.duration() - 2000::ms => now;
-        1000::ms => bgm.rampDown;
+        <<< "size mismatch in map2waveform()", "" >>>;
+        return;
+    }
+    
+    // mapping to xyz coordinate
+    DISPLAY_WIDTH => float width;
+    for (int i; i < in.size(); i++)
+    {
+        // space evenly in X
+        -width/2 + width/WINDOW_SIZE*i => out[i].x;
+        // map y, using window function to taper the ends
+        in[i] * 2 * window[i] => out[i].y;
     }
 }
 
-spork ~playMusic();
+// do audio stuff
+fun void doAudio()
+{
+    while( true )
+    {
+        // upchuck to process accum
+        accum.upchuck();
+        // get the last window size samples (waveform)
+        accum.output( samples );
+        // upchuck to take FFT, get magnitude response
+        fft.upchuck();
+        // get spectrum (as complex values)
+        fft.spectrum( response );
+        // jump by samples
+        WINDOW_SIZE::samp/2 => now;
+    }
+}
+
+// graphics render loop
+fun sndpeekLoop()
+{
+    while( true )
+    {
+        // next graphics frame
+        GG.nextFrame() => now;
+        // map to interleaved format
+        map2waveform( samples, positions );
+        // set the mesh position
+        waveform.positions( positions ); // chugl
+    }
+}
 
 // Add piano functions (NEW)
 // copy-pasted & modified from piano.ck (my first chuck code)
@@ -252,586 +291,7 @@ public class keyboard extends GGen
     }
 }
 
-global Event b; // triggered when it's time to play piano
-GGen keyScene; // the keyboard interface
-GGen actualKeys; // stores just the keys
-GCube keyBox --> keyScene;
-keyBox.color(@(0,0.1,0));
-keyBox.sca(25).scaZ(0.012).posZ(0.6);
-keyboard keys(-1) --> actualKeys; 
-keys.pos(@(-1.4,0,2));
-keyboard keys2(0) --> actualKeys; 
-keys2.pos(@(0,0,2));
-keyboard keys3(1) --> actualKeys; 
-keys3.pos(@(1.4,0,2));
-Button labubu --> keyScene;
-GCube leave --> labubu;
-leave.color(@(0.6,0.6,0.6));
-labubu.pos(@(0,-2,1.1));
-leave.scaY(0.2);
-GText leaveText --> keyScene;
-leaveText.pos(@(0,-2,2.2));
-leaveText.sca(0.2);
-leaveText.color(@(0,0,0));
-leaveText.text("Leave");
-leaveText.font("./assets/Venite.ttf");
-0 => global int yesPiano; // keep playing?
-
-keyScene --> GG.scene();
-keyScene.pos(@(0,0,1));
-keyScene.sca(0);
-actualKeys --> GG.scene();
-actualKeys.pos(@(0,0,1));
-actualKeys.sca(0);
-
-// When piano interface is open
-fun pianoTime()
-{
-    while(true)
-    {
-        b => now;
-
-        100::ms => bgm.rampDown;
-
-        keyScene.sca(1);
-        actualKeys.sca(1);
-        1 => yesPiano;
-        while(yesPiano == 1)
-        {
-            GG.nextFrame() => now;
-            // mouse position
-            GG.camera().screenCoordToWorldPos(GWindow.mousePos(), 1) => vec3 mouse_pos; // get mouse world position
-
-            // mouse buttons (pre-Chodash code)
-            if(GWindow.mouseLeftDown() && isHovered(keys, mouse_pos)) 
-            {
-                spork ~keys.play(mouse_pos); // usually, when the mouse presses the key, it should sound
-            }
-            if(GWindow.mouseLeftDown() && isHovered(keys2, mouse_pos)) 
-            {
-                spork ~keys2.play(mouse_pos); // usually, when the mouse presses the key, it should sound
-            }
-            if(GWindow.mouseLeftDown() && isHovered(keys3, mouse_pos)) 
-            {
-                spork ~keys3.play(mouse_pos); // usually, when the mouse presses the key, it should sound
-            }
-        }
-        keyScene.sca(0);
-        actualKeys.sca(0);
-        GG.unregisterShred(); // this was a cool find
-    }
-}
-spork ~pianoTime();
-
-fun stopPlay1()
-{
-    0 => yesPiano;
-    100::ms => bgm.rampUp;
-}
-
-fun stopPlay2()
-{
-    0 => yesPiano;
-}
-
-class startPlay extends Chommand
-{
-    fun run()
-    {
-        b.broadcast();
-    }
-}
-
-class stopPlay extends Chommand
-{
-    fun run()
-    {
-        spork ~stopPlay1();
-    }
-}
-
-class stopPlayRec extends Chommand
-{
-    fun run()
-    {
-        spork ~stopPlay2();
-    }
-}
-
-labubu.onClick(new stopPlay());
-
-// End piano section
-
-// For making .wav files; from rec.ck
-WvOut helloWAV;
-fun writeWAV(LiSa tempp, dur howLong, string recordingPath)
-{
-    tempp =< dac;
-    tempp => helloWAV => blackhole;
-    recordingPath => helloWAV.wavFilename;
-    0::ms => tempp.playPos;
-    1 => tempp.play;
-    howLong => now;
-    0 => tempp.play;
-    helloWAV.closeFile();
-    tempp =< helloWAV;
-}
-
-// Visualizer stuff; from Sndpeek-minimal.ck
-// window size
-1024 => int WINDOW_SIZE;
-// y position of waveform
-0 => float WAVEFORM_Y;
-// width of waveform and spectrum display
-7.6 => float DISPLAY_WIDTH;
-
-// waveform renderer
-GGen sndpeek;
-GLines waveform --> sndpeek; waveform.width(.01); waveform.posZ(3);
-// translate up
-waveform.posY(WAVEFORM_Y);
-// Box containing waveform
-GPlane sndpeekBox --> sndpeek;
-sndpeekBox.scaY(3.6);
-sndpeekBox.scaX(DISPLAY_WIDTH);
-sndpeekBox.posZ(1.4);
-sndpeekBox.color(@(0,0,0));
-// Box containing live waveform
-GPlane sndpeekLiveBox;
-sndpeekLiveBox.scaY(3.6);
-sndpeekLiveBox.scaX(DISPLAY_WIDTH);
-sndpeekLiveBox.posZ(1.5);
-sndpeekLiveBox.color(@(0.1,0,0));
-
-Flip accum => blackhole;
-PoleZero dcbloke => FFT fft => blackhole;
-// set DC blocker
-.95 => dcbloke.blockZero;
-// set size of flip
-WINDOW_SIZE => accum.size;
-// set window type and size
-Windowing.hann(WINDOW_SIZE) => fft.window;
-// set FFT size (will automatically zero pad)
-WINDOW_SIZE*2 => fft.size;
-// get a reference for our window for visual tapering of the waveform
-Windowing.hann(WINDOW_SIZE) @=> float window[];
-
-// sample array
-float samples[0];
-// FFT response
-complex response[0];
-vec2 positions[WINDOW_SIZE];
-
-// map audio buffer to 3D positions (from sndpeek.ck)
-fun void map2waveform( float in[], vec2 out[] )
-{
-    if( in.size() != out.size() )
-    {
-        <<< "size mismatch in map2waveform()", "" >>>;
-        return;
-    }
-    
-    // mapping to xyz coordinate
-    DISPLAY_WIDTH => float width;
-    for (int i; i < in.size(); i++)
-    {
-        // space evenly in X
-        -width/2 + width/WINDOW_SIZE*i => out[i].x;
-        // map y, using window function to taper the ends
-        in[i] * 2 * window[i] => out[i].y;
-    }
-}
-
-// do audio stuff
-fun void doAudio()
-{
-    while( true )
-    {
-        // upchuck to process accum
-        accum.upchuck();
-        // get the last window size samples (waveform)
-        accum.output( samples );
-        // upchuck to take FFT, get magnitude response
-        fft.upchuck();
-        // get spectrum (as complex values)
-        fft.spectrum( response );
-        // jump by samples
-        WINDOW_SIZE::samp/2 => now;
-    }
-}
-
-// graphics render loop
-fun sndpeekLoop()
-{
-    while( true )
-    {
-        // next graphics frame
-        GG.nextFrame() => now;
-        // map to interleaved format
-        map2waveform( samples, positions );
-        // set the mesh position
-        waveform.positions( positions ); // chugl
-    }
-}
-
-// global variables
-global Event c; // triggered by person closing gift
-global Event d; // triggered by person exiting recording page
-global Event e; // triggered by person opening a loaded gift
-global Event f; // triggered by person exiting viewing a gift
-global Event g; // triggered by person opening a gift card
-global Event h; // triggered by person opening recording GUI of a gift
-global Event i; // triggered by person opening a gift audio
-global Event j; // triggered by person editing an empty gift
-global Event k; // switch to keys
-global Event l; // switch to memo
-0 => global int stop; // track if the user hits stop
-0 => global int isRecording; // track if the user is recording
-0 => global int tempFull; // track if the LiSa temp object has anything stored
-0 => global int submit; // tracks if the user submitted their changes
-gift @ curGift; // tracks which gift was selected (probably most important line of entire script)
-LiSa temp() => dac; // Interface for recording (also very important)
-20::second => temp.duration => dur tempDur; // track temp's duration
-0 => global int visTime; // For visualizer
-
-// just get my image into the background...
-// With help from Alex
-me.dir() + "assets/chuckmas.png" => string BG_PATH;
-TextureLoadDesc load_desc;
-true => load_desc.flip_y;
-true => load_desc.gen_mips;
-Texture.load(
-    BG_PATH, load_desc
-) @=> Texture tree;
-
-FlatMaterial sprite_material;
-sprite_material.colorMap(tree); // texture
-GMesh sprite(new PlaneGeometry, sprite_material) --> GG.scene();
-sprite.sca(6.6);
-sprite.posZ(-20);
-
-// Instructions
-GText instruct --> GG.scene();
-instruct.posY(3.0);
-// instruct.posX(0.4);
-instruct.text("Fill a gift, or open yours!");
-instruct.sca(0.4);
-instruct.color(@(0,0,0));
-instruct.font("./assets/bakery.ttf");
-
-// Hidden trigger to opening piano
-Button bench --> GG.scene();
-bench.pos(@(-2.8,-0.6,0.2));
-GCube balulu --> bench;
-balulu.alpha(0);
-balulu.scaZ(0.01);
-bench.onClick(new startPlay());
-
-// GGens (cry)
-// GUI for wrapping a gift
-GGen giftGUI;
-// TextFields for the sender to enter
-TextField senderText(5.0) --> giftGUI;
-senderText.placeholder("Who is sending the gift?").showBox(true).pos(-2.5,0,0);
-senderText.posY(1.5);
-senderText.font("./assets/Venite.ttf");
-senderText.color(@(0,1,0)).boxColor(@(0.3,0,0));
-TextField reciptentText(5.0) --> giftGUI;
-reciptentText.placeholder("Who is receiving the gift?").showBox(true).pos(-2.5,0,0);
-reciptentText.posY(0.75);
-reciptentText.font("./assets/Venite.ttf");
-reciptentText.color(@(0,1,0)).boxColor(@(0.3,0,0));
-TextField giftText(5.0) --> giftGUI;
-giftText.placeholder("What do you want to say?").showBox(true).pos(-2.5,0,0);
-giftText.posY(0.0);
-giftText.font("./assets/Venite.ttf");
-giftText.color(@(0,1,0)).boxColor(@(0.3,0,0));
-// TextField for editing audio gift
-Button ab --> giftGUI;
-TextField audioButton(5.0) --> ab;
-audioButton.placeholder("Leave an audiovisual gift.").showBox(true).pos(-2.5,0,0);
-ab.posY(-0.75);
-audioButton.font("./assets/Venite.ttf");
-audioButton.color(@(0,1,0)).boxColor(@(0.3,0,0));
-audioButton.displayOnly(1);
-// Box, with additive synthesis, but i don't think these actually do anything
-GCube box --> giftGUI;
-box.color(@(0,0.1,0));
-box.sca(25).scaZ(0.012).posZ(-0.01);
-// Buttons to wrap / abandon gift
-Button abandon --> giftGUI;
-Button wrap --> giftGUI;
-GCube cancelBox --> abandon;
-GCube okBox --> wrap;
-GText okay --> giftGUI;
-GText canc --> giftGUI;
-wrap.pos(@(1.4,-1.5,1.0011));
-wrap.scaX(2.33);
-wrap.scaY(0.36);
-wrap.scaZ(0.1);
-abandon.pos(@(-1.4,-1.5,1.0011));
-abandon.scaX(2.33);
-abandon.scaY(0.36);
-abandon.scaZ(0.1);
-okBox.color(@(0.6,0,0));
-cancelBox.color(@(0.6,0,0));
-okay.pos(@(1.4,-1.51,1.11));
-okay.sca(0.24);
-canc.pos(@(-1.4,-1.5,1.11));
-canc.sca(0.24);
-okay.color(@(0.2,0.5,0));
-canc.color(@(1,0.2,1));
-okay.text("Wrap Gift");
-canc.text("ABANDON");
-okay.font("./assets/Venite.ttf");
-canc.font("./assets/World Conflict .ttf");
-giftGUI.sca(1.5).posZ(1.2);
-
-// Interface for recording
-GGen recordGUI;
-GCube box2 --> recordGUI;
-box2.color(@(0.1,0.1,0.1));
-box2.sca(25).scaZ(0.012).posZ(-0.01);
-// Button to start & stop recording
-Button recordButton --> recordGUI;
-Button stopButton --> recordGUI;
-GCube recordBox --> recordButton;
-GCube stopBox --> stopButton;
-GCube recordBoxIn --> recordButton;
-GCube stopBoxIn --> stopButton;
-GText recordText --> recordGUI;
-GText stopText --> recordGUI;
-recordButton.pos(@(-2.0,-1.5,1.0011));
-recordButton.scaX(1.0);
-recordButton.scaY(0.36);
-recordButton.scaZ(0.1);
-stopButton.pos(@(-0.8,-1.5,1.0011));
-stopButton.scaX(1.0);
-stopButton.scaY(0.36);
-stopButton.scaZ(0.1);
-recordBox.color(@(0,0.6,0));
-stopBox.color(@(0.6,0,0));
-recordBoxIn.color(@(0,0.6,0));
-stopBoxIn.color(@(0.1,0,0));
-recordBoxIn.scaY(0.95);
-stopBoxIn.scaY(0.95);
-recordBoxIn.scaX(0.98);
-stopBoxIn.scaX(0.98);
-recordBoxIn.scaZ(0.09);
-stopBoxIn.scaZ(0.09);
-recordBoxIn.posZ(1.01);
-stopBoxIn.posZ(1.01);
-recordText.pos(@(-2.0,-1.51,1.11));
-recordText.sca(0.17);
-stopText.pos(@(-0.8,-1.5,1.11));
-stopText.sca(0.17);
-recordText.color(@(1,1,1));
-stopText.color(@(1,1,1));
-recordText.text("RECORD");
-stopText.text("STOP");
-recordText.font("./assets/Venite.ttf");
-stopText.font("./assets/Venite.ttf");
-// Button to save or discard audio gift
-Button saveButton --> recordGUI;
-Button discardButton --> recordGUI;
-GCube saveBox --> saveButton;
-GCube discardBox --> discardButton;
-GCube saveBoxIn --> saveButton;
-GCube discardBoxIn --> discardButton;
-GText saveText --> recordGUI;
-GText discardText --> recordGUI;
-saveButton.pos(@(2.0,-1.5,1.0011));
-saveButton.scaX(1.0);
-saveButton.scaY(0.36);
-saveButton.scaZ(0.1);
-discardButton.pos(@(0.8,-1.5,1.0011));
-discardButton.scaX(1.0);
-discardButton.scaY(0.36);
-discardButton.scaZ(0.1);
-saveBox.color(@(0,0.6,0));
-discardBox.color(@(0.6,0,0));
-saveBoxIn.color(@(0,0.1,0));
-discardBoxIn.color(@(0.6,0,0));
-saveBoxIn.scaY(0.95);
-discardBoxIn.scaY(0.95);
-saveBoxIn.scaX(0.98);
-discardBoxIn.scaX(0.98);
-saveBoxIn.scaZ(0.09);
-discardBoxIn.scaZ(0.09);
-saveBoxIn.posZ(1.01);
-discardBoxIn.posZ(1.01);
-saveText.pos(@(2.0,-1.51,1.11));
-saveText.sca(0.17);
-discardText.pos(@(0.8,-1.5,1.11));
-discardText.sca(0.17);
-saveText.color(@(1,1,1));
-discardText.color(@(1,1,1));
-saveText.text("SAVE");
-discardText.text("DISCARD");
-saveText.font("./assets/Venite.ttf");
-discardText.font("./assets/Venite.ttf");
-// NEW for piano vs recording memo
-Button pianoButton --> recordGUI;
-Button memoButton --> recordGUI;
-GCube pianoCube --> pianoButton;
-GCube memoCube --> memoButton;
-GCube pianoCubeIn --> pianoButton;
-GCube memoCubeIn --> memoButton;
-GText pianoText --> recordGUI;
-GText memoText --> recordGUI;
-pianoButton.pos(@(1.0,1.5,1.0011));
-pianoButton.scaX(1.8);
-pianoButton.scaY(0.36);
-pianoButton.scaZ(0.1);
-memoButton.pos(@(-1.0,1.5,1.0011));
-memoButton.scaX(1.8);
-memoButton.scaY(0.36);
-memoButton.scaZ(0.1);
-pianoCube.color(@(0,0,0));
-memoCube.color(@(0,0,0));
-pianoCubeIn.color(@(0.1,0.1,0.1));
-memoCubeIn.color(@(0.4,0.4,0.4));
-pianoCubeIn.scaX(0.98);
-pianoCubeIn.scaY(0.90);
-memoCubeIn.scaX(0.98);
-memoCubeIn.scaY(0.90);
-pianoText.pos(@(1.0,1.5,1.11));
-memoText.pos(@(-1.0,1.5,1.11));
-pianoText.text("PIANO ON");
-memoText.text("PIANO OFF");
-pianoText.font("./assets/Venite.ttf");
-memoText.font("./assets/Venite.ttf");
-pianoText.color(@(1,1,1));
-memoText.color(@(1,1,1));
-pianoText.sca(0.17);
-memoText.sca(0.17);
-// Countdown
-GText countdown --> GG.scene();
-countdown.posZ(3.6);
-countdown.sca(0);
-countdown.color(@(0.8,0.8,0.8));
-countdown.font("assets/Venite.ttf");
-recordGUI.sca(1.5).posZ(1.4);
-
-// chodash here (on my last breath and don't want to organize stuff)
-class switchToPiano extends Chommand
-{
-    fun run()
-    {
-        spork ~memoToPiano();
-    }
-}
-
-class switchToMemo extends Chommand
-{
-    fun run()
-    {
-        spork ~stopPlay2();
-    }
-}
-
-fun memoToPiano()
-{
-    1 => yesPiano;
-    sndpeek.sca(0);
-    100::ms => bgm.rampDown;
-    actualKeys.sca(1);
-    pianoCubeIn.color(@(0.4,0.4,0.4));
-    memoCubeIn.color(@(0.1,0.1,0.1));
-    while (yesPiano == 1)
-    {
-        GG.nextFrame() => now;
-        // mouse position
-        GG.camera().screenCoordToWorldPos(GWindow.mousePos(), 1) => vec3 mouse_pos; // get mouse world position
-
-        // mouse buttons (pre-Chodash code)
-        if(GWindow.mouseLeftDown() && isHovered(keys, mouse_pos)) 
-        {
-            spork ~keys.play(mouse_pos); // usually, when the mouse presses the key, it should sound
-        }
-        if(GWindow.mouseLeftDown() && isHovered(keys2, mouse_pos)) 
-        {
-            spork ~keys2.play(mouse_pos); // usually, when the mouse presses the key, it should sound
-        }
-        if(GWindow.mouseLeftDown() && isHovered(keys3, mouse_pos)) 
-        {
-            spork ~keys3.play(mouse_pos); // usually, when the mouse presses the key, it should sound
-        }
-    }
-    actualKeys.sca(0);
-    pianoCubeIn.color(@(0.1,0.1,0.1));
-    memoCubeIn.color(@(0.4,0.4,0.4));
-    sndpeek.sca(1);
-}
-
-// Interface for choosing what to do after opening gift box
-GGen openGUI;
-// TextField for editing audio gift
-Button openGiftCard --> openGUI;
-TextField openGC(5.0) --> openGiftCard;
-openGC.placeholder("Open the gift card.").showBox(true).pos(-2.5,0,0);
-openGiftCard.posY(0.5);
-openGC.font("./assets/Venite.ttf");
-openGC.color(@(0,1,0)).boxColor(@(0.3,0,0));
-openGC.displayOnly(1);
-Button openGiftAudio --> openGUI;
-TextField openGA(5.0) --> openGiftAudio;
-openGA.placeholder("Open the gift audio.").showBox(true).pos(-2.5,0,0);
-openGiftAudio.posY(-0.5);
-openGA.font("./assets/Venite.ttf");
-openGA.color(@(0,1,0)).boxColor(@(0.3,0,0));
-openGA.displayOnly(1);
-Button goBack --> openGUI;
-TextField back(5.0) --> goBack;
-back.placeholder("Back").showBox(true).pos(-2.5,0,0);
-goBack.posY(-1.5);
-back.font("./assets/Venite.ttf");
-back.color(@(0,1,0)).boxColor(@(0.3,0,0));
-back.displayOnly(1);
-// Box again
-GCube boxOpen --> openGUI;
-boxOpen.color(@(0,0.1,0));
-boxOpen.sca(25).scaZ(0.012).posZ(-0.01);
-openGUI.sca(1.5).posZ(1.4);
-// Gift Title
-GText title --> openGUI;
-title.color(@(1,1,1));
-title.pos(@(0,1.5,1.6));
-title.sca(0.35);
-title.font("./assets/bakery.ttf");
-
-// Pick the visualizer
-fun visualize(UGen toVis, int visType)
-{
-    if (visType == 0) {spork ~runSndpeek(toVis);}
-    while(visTime == 1)
-    {
-        GG.nextFrame() => now;
-    }
-    10::ms => now;
-    me.exit();
-}
-
-// Visualize the thing
-fun runSndpeek(UGen toVis)
-{
-    sndpeek --> GG.scene();
-    
-    toVis => accum;
-    toVis => dcbloke;
-
-    spork ~ doAudio();
-    spork ~ sndpeekLoop();
-
-    while(visTime == 1)
-    {
-        if(isRecording == 1) {waveform.color(@(0.4,0,0));}
-        if(isRecording == 0) {waveform.color(@(0,0.7,0));}
-        GG.nextFrame() => now;
-    }
-
-    sndpeek --< GG.scene();
-}
+// End piano classes
 
 // giftContent class: what each gift contains
 class giftContent
@@ -1204,6 +664,328 @@ class gift extends Button
     }
 }
 
+// NEW initialize gifts
+gift gift1;
+gift gift2;
+gift gift3;
+gift gift4;
+gift gift5;
+
+// just get my image into the background...
+// With help from Alex
+me.dir() + "assets/chuckmas.png" => string BG_PATH;
+TextureLoadDesc load_desc;
+true => load_desc.flip_y;
+true => load_desc.gen_mips;
+Texture.load(
+    BG_PATH, load_desc
+) @=> Texture tree;
+
+FlatMaterial sprite_material;
+sprite_material.colorMap(tree); // texture
+GMesh sprite(new PlaneGeometry, sprite_material) --> GG.scene();
+sprite.sca(6.6);
+sprite.posZ(-20);
+
+// GGens (cry)
+// Let the user enter room name first
+GGen enterPage --> GG.scene();
+GCube firstBox --> enterPage;
+firstBox.color(@(0,0.1,0));
+firstBox.sca(25).scaZ(0.012).posZ(-0.02);
+TextField firstTF(3) --> enterPage;
+firstTF.pos(@(-1.5,0.0,0.5));
+firstTF.placeholder("Enter room name").showBox(true);
+firstTF.font("./assets/Venite.ttf");
+firstTF.color(@(0,1,0)).boxColor(@(0.3,0,0));
+firstTF.sca(1.2);
+enterPage.posZ(4);
+
+// Instructions NEW changed to control entering / exiting rooms
+Button roomExit --> GG.scene();
+GText instruct --> roomExit;
+roomExit.posY(3.0);
+// instruct.text("Fill a gift, or open yours!");
+instruct.text("Room: " + roomName);
+instruct.sca(0.4);
+instruct.color(@(0,0,0));
+instruct.font("./assets/bakery.ttf");
+
+// The keyboard
+GGen keyScene; // the keyboard interface
+GGen actualKeys; // stores just the keys
+GCube keyBox --> keyScene;
+keyBox.color(@(0,0.1,0));
+keyBox.sca(25).scaZ(0.012).posZ(0.6);
+keyboard keys(-1) --> actualKeys; 
+keys.pos(@(-1.4,0,2));
+keyboard keys2(0) --> actualKeys; 
+keys2.pos(@(0,0,2));
+keyboard keys3(1) --> actualKeys; 
+keys3.pos(@(1.4,0,2));
+Button labubu --> keyScene;
+GCube leave --> labubu;
+leave.color(@(0.6,0.6,0.6));
+labubu.pos(@(0,-2,1.1));
+leave.scaY(0.2);
+GText leaveText --> keyScene;
+leaveText.pos(@(0,-2,2.2));
+leaveText.sca(0.2);
+leaveText.color(@(0,0,0));
+leaveText.text("Leave");
+leaveText.font("./assets/Venite.ttf");
+// Put keyScene on GG.scene but scale to 0 for now
+keyScene --> GG.scene();
+keyScene.pos(@(0,0,1));
+keyScene.sca(0);
+actualKeys --> GG.scene();
+actualKeys.pos(@(0,0,1));
+actualKeys.sca(0);
+
+// Hidden trigger to opening piano
+Button bench --> GG.scene();
+bench.pos(@(-2.8,-0.6,0.2));
+GCube balulu --> bench;
+balulu.alpha(0);
+balulu.scaZ(0.01);
+
+// GUI for wrapping a gift
+GGen giftGUI;
+// TextFields for the sender to enter
+TextField senderText(5.0) --> giftGUI;
+senderText.placeholder("Who is sending the gift?").showBox(true).pos(-2.5,0,0);
+senderText.posY(1.5);
+senderText.font("./assets/Venite.ttf");
+senderText.color(@(0,1,0)).boxColor(@(0.3,0,0));
+TextField reciptentText(5.0) --> giftGUI;
+reciptentText.placeholder("Who is receiving the gift?").showBox(true).pos(-2.5,0,0);
+reciptentText.posY(0.75);
+reciptentText.font("./assets/Venite.ttf");
+reciptentText.color(@(0,1,0)).boxColor(@(0.3,0,0));
+TextField giftText(5.0) --> giftGUI;
+giftText.placeholder("What do you want to say?").showBox(true).pos(-2.5,0,0);
+giftText.posY(0.0);
+giftText.font("./assets/Venite.ttf");
+giftText.color(@(0,1,0)).boxColor(@(0.3,0,0));
+// TextField for editing audio gift
+Button ab --> giftGUI;
+TextField audioButton(5.0) --> ab;
+audioButton.placeholder("Leave an audiovisual gift.").showBox(true).pos(-2.5,0,0);
+ab.posY(-0.75);
+audioButton.font("./assets/Venite.ttf");
+audioButton.color(@(0,1,0)).boxColor(@(0.3,0,0));
+audioButton.displayOnly(1);
+// Box, with additive synthesis, but i don't think these actually do anything
+GCube box --> giftGUI;
+box.color(@(0,0.1,0));
+box.sca(25).scaZ(0.012).posZ(-0.01);
+// Buttons to wrap / abandon gift
+Button abandon --> giftGUI;
+Button wrap --> giftGUI;
+GCube cancelBox --> abandon;
+GCube okBox --> wrap;
+GText okay --> giftGUI;
+GText canc --> giftGUI;
+wrap.pos(@(1.4,-1.5,1.0011));
+wrap.scaX(2.33);
+wrap.scaY(0.36);
+wrap.scaZ(0.1);
+abandon.pos(@(-1.4,-1.5,1.0011));
+abandon.scaX(2.33);
+abandon.scaY(0.36);
+abandon.scaZ(0.1);
+okBox.color(@(0.6,0,0));
+cancelBox.color(@(0.6,0,0));
+okay.pos(@(1.4,-1.51,1.11));
+okay.sca(0.24);
+canc.pos(@(-1.4,-1.5,1.11));
+canc.sca(0.24);
+okay.color(@(0.2,0.5,0));
+canc.color(@(1,0.2,1));
+okay.text("Wrap Gift");
+canc.text("ABANDON");
+okay.font("./assets/Venite.ttf");
+canc.font("./assets/World Conflict .ttf");
+giftGUI.sca(1.5).posZ(1.2);
+
+// Interface for recording
+GGen recordGUI;
+GCube box2 --> recordGUI;
+box2.color(@(0.1,0.1,0.1));
+box2.sca(25).scaZ(0.012).posZ(-0.01);
+// Button to start & stop recording
+Button recordButton --> recordGUI;
+Button stopButton --> recordGUI;
+GCube recordBox --> recordButton;
+GCube stopBox --> stopButton;
+GCube recordBoxIn --> recordButton;
+GCube stopBoxIn --> stopButton;
+GText recordText --> recordGUI;
+GText stopText --> recordGUI;
+recordButton.pos(@(-2.0,-1.5,1.0011));
+recordButton.scaX(1.0);
+recordButton.scaY(0.36);
+recordButton.scaZ(0.1);
+stopButton.pos(@(-0.8,-1.5,1.0011));
+stopButton.scaX(1.0);
+stopButton.scaY(0.36);
+stopButton.scaZ(0.1);
+recordBox.color(@(0,0.6,0));
+stopBox.color(@(0.6,0,0));
+recordBoxIn.color(@(0,0.6,0));
+stopBoxIn.color(@(0.1,0,0));
+recordBoxIn.scaY(0.95);
+stopBoxIn.scaY(0.95);
+recordBoxIn.scaX(0.98);
+stopBoxIn.scaX(0.98);
+recordBoxIn.scaZ(0.09);
+stopBoxIn.scaZ(0.09);
+recordBoxIn.posZ(1.01);
+stopBoxIn.posZ(1.01);
+recordText.pos(@(-2.0,-1.51,1.11));
+recordText.sca(0.17);
+stopText.pos(@(-0.8,-1.5,1.11));
+stopText.sca(0.17);
+recordText.color(@(1,1,1));
+stopText.color(@(1,1,1));
+recordText.text("RECORD");
+stopText.text("STOP");
+recordText.font("./assets/Venite.ttf");
+stopText.font("./assets/Venite.ttf");
+// Button to save or discard audio gift
+Button saveButton --> recordGUI;
+Button discardButton --> recordGUI;
+GCube saveBox --> saveButton;
+GCube discardBox --> discardButton;
+GCube saveBoxIn --> saveButton;
+GCube discardBoxIn --> discardButton;
+GText saveText --> recordGUI;
+GText discardText --> recordGUI;
+saveButton.pos(@(2.0,-1.5,1.0011));
+saveButton.scaX(1.0);
+saveButton.scaY(0.36);
+saveButton.scaZ(0.1);
+discardButton.pos(@(0.8,-1.5,1.0011));
+discardButton.scaX(1.0);
+discardButton.scaY(0.36);
+discardButton.scaZ(0.1);
+saveBox.color(@(0,0.6,0));
+discardBox.color(@(0.6,0,0));
+saveBoxIn.color(@(0,0.1,0));
+discardBoxIn.color(@(0.6,0,0));
+saveBoxIn.scaY(0.95);
+discardBoxIn.scaY(0.95);
+saveBoxIn.scaX(0.98);
+discardBoxIn.scaX(0.98);
+saveBoxIn.scaZ(0.09);
+discardBoxIn.scaZ(0.09);
+saveBoxIn.posZ(1.01);
+discardBoxIn.posZ(1.01);
+saveText.pos(@(2.0,-1.51,1.11));
+saveText.sca(0.17);
+discardText.pos(@(0.8,-1.5,1.11));
+discardText.sca(0.17);
+saveText.color(@(1,1,1));
+discardText.color(@(1,1,1));
+saveText.text("SAVE");
+discardText.text("DISCARD");
+saveText.font("./assets/Venite.ttf");
+discardText.font("./assets/Venite.ttf");
+// NEW for piano vs recording memo
+Button pianoButton --> recordGUI;
+Button memoButton --> recordGUI;
+GCube pianoCube --> pianoButton;
+GCube memoCube --> memoButton;
+GCube pianoCubeIn --> pianoButton;
+GCube memoCubeIn --> memoButton;
+GText pianoText --> recordGUI;
+GText memoText --> recordGUI;
+pianoButton.pos(@(1.0,1.5,1.0011));
+pianoButton.scaX(1.8);
+pianoButton.scaY(0.36);
+pianoButton.scaZ(0.1);
+memoButton.pos(@(-1.0,1.5,1.0011));
+memoButton.scaX(1.8);
+memoButton.scaY(0.36);
+memoButton.scaZ(0.1);
+pianoCube.color(@(0,0,0));
+memoCube.color(@(0,0,0));
+pianoCubeIn.color(@(0.1,0.1,0.1));
+memoCubeIn.color(@(0.4,0.4,0.4));
+pianoCubeIn.scaX(0.98);
+pianoCubeIn.scaY(0.90);
+memoCubeIn.scaX(0.98);
+memoCubeIn.scaY(0.90);
+pianoText.pos(@(1.0,1.5,1.11));
+memoText.pos(@(-1.0,1.5,1.11));
+pianoText.text("PIANO ON");
+memoText.text("PIANO OFF");
+pianoText.font("./assets/Venite.ttf");
+memoText.font("./assets/Venite.ttf");
+pianoText.color(@(1,1,1));
+memoText.color(@(1,1,1));
+pianoText.sca(0.17);
+memoText.sca(0.17);
+// Countdown
+GText countdown --> GG.scene();
+countdown.posZ(3.6);
+countdown.sca(0);
+countdown.color(@(0.8,0.8,0.8));
+countdown.font("assets/Venite.ttf");
+recordGUI.sca(1.5).posZ(1.4);
+
+// Interface for choosing what to do after opening gift box
+GGen openGUI;
+// TextField for editing audio gift
+Button openGiftCard --> openGUI;
+TextField openGC(5.0) --> openGiftCard;
+openGC.placeholder("Open the gift card.").showBox(true).pos(-2.5,0,0);
+openGiftCard.posY(0.5);
+openGC.font("./assets/Venite.ttf");
+openGC.color(@(0,1,0)).boxColor(@(0.3,0,0));
+openGC.displayOnly(1);
+Button openGiftAudio --> openGUI;
+TextField openGA(5.0) --> openGiftAudio;
+openGA.placeholder("Open the gift audio.").showBox(true).pos(-2.5,0,0);
+openGiftAudio.posY(-0.5);
+openGA.font("./assets/Venite.ttf");
+openGA.color(@(0,1,0)).boxColor(@(0.3,0,0));
+openGA.displayOnly(1);
+Button goBack --> openGUI;
+TextField back(5.0) --> goBack;
+back.placeholder("Back").showBox(true).pos(-2.5,0,0);
+goBack.posY(-1.5);
+back.font("./assets/Venite.ttf");
+back.color(@(0,1,0)).boxColor(@(0.3,0,0));
+back.displayOnly(1);
+// Box again
+GCube boxOpen --> openGUI;
+boxOpen.color(@(0,0.1,0));
+boxOpen.sca(25).scaZ(0.012).posZ(-0.01);
+openGUI.sca(1.5).posZ(1.4);
+// Gift Title
+GText title --> openGUI;
+title.color(@(1,1,1));
+title.pos(@(0,1.5,1.6));
+title.sca(0.35);
+title.font("./assets/bakery.ttf");
+
+// Helper functions
+
+// For making .wav files; from rec.ck
+fun writeWAV(LiSa tempp, dur howLong, string recordingPath)
+{
+    tempp =< dac;
+    tempp => helloWAV => blackhole;
+    recordingPath => helloWAV.wavFilename;
+    0::ms => tempp.playPos;
+    1 => tempp.play;
+    howLong => now;
+    0 => tempp.play;
+    helloWAV.closeFile();
+    tempp =< helloWAV;
+}
+
 // Message on letter
 fun string giftMessage(gift currGift)
 {
@@ -1222,6 +1004,39 @@ fun string giftTitle(gift currGift)
 
     "A Gift To The Very Special " + reciptent => string t;
     return t;
+}
+
+// Pick the visualizer
+fun visualize(UGen toVis, int visType)
+{
+    if (visType == 0) {spork ~runSndpeek(toVis);}
+    while(visTime == 1)
+    {
+        GG.nextFrame() => now;
+    }
+    10::ms => now;
+    me.exit();
+}
+
+// Visualize the thing
+fun runSndpeek(UGen toVis)
+{
+    sndpeek --> GG.scene();
+    
+    toVis => accum;
+    toVis => dcbloke;
+
+    spork ~ doAudio();
+    spork ~ sndpeekLoop();
+
+    while(visTime == 1)
+    {
+        if(isRecording == 1) {waveform.color(@(0.4,0,0));}
+        if(isRecording == 0) {waveform.color(@(0,0.7,0));}
+        GG.nextFrame() => now;
+    }
+
+    sndpeek --< GG.scene();
 }
 
 // Function for triggering the record button to run
@@ -1330,6 +1145,170 @@ fun triggerS()
     sndpeekLiveBox --< GG.scene();
 }
 
+// Function to switch to piano mode (and back)
+fun memoToPiano()
+{
+    1 => yesPiano;
+    sndpeek.sca(0);
+    100::ms => bgm.rampDown;
+    actualKeys.sca(1);
+    pianoCubeIn.color(@(0.4,0.4,0.4));
+    memoCubeIn.color(@(0.1,0.1,0.1));
+    while (yesPiano == 1)
+    {
+        GG.nextFrame() => now;
+        // mouse position
+        GG.camera().screenCoordToWorldPos(GWindow.mousePos(), 1) => vec3 mouse_pos; // get mouse world position
+
+        // mouse buttons (pre-Chodash code)
+        if(GWindow.mouseLeftDown() && isHovered(keys, mouse_pos)) 
+        {
+            spork ~keys.play(mouse_pos); // usually, when the mouse presses the key, it should sound
+        }
+        if(GWindow.mouseLeftDown() && isHovered(keys2, mouse_pos)) 
+        {
+            spork ~keys2.play(mouse_pos); // usually, when the mouse presses the key, it should sound
+        }
+        if(GWindow.mouseLeftDown() && isHovered(keys3, mouse_pos)) 
+        {
+            spork ~keys3.play(mouse_pos); // usually, when the mouse presses the key, it should sound
+        }
+    }
+    actualKeys.sca(0);
+    pianoCubeIn.color(@(0.1,0.1,0.1));
+    memoCubeIn.color(@(0.4,0.4,0.4));
+    sndpeek.sca(1);
+}
+
+// Exit room??
+fun erm()
+{
+    instruct.text("Exit Room?");
+}
+
+// Stay in room
+fun stayR()
+{
+    instruct.text("Room: " + roomName);
+}
+
+// Stop playing piano in lobby
+fun stopPlay1()
+{
+    0 => yesPiano;
+    100::ms => bgm.rampUp;
+}
+
+// Stop playing piano in recording GUI
+fun stopPlay2()
+{
+    0 => yesPiano;
+}
+
+// spork functions
+
+// Prompt user to enter room name before taking any action
+fun entrance()
+{
+    enterPage.sca(1);
+    firstTF.text("");
+    a => now;
+
+    firstTF.text() => roomName;
+    0 => inProg;
+    enterPage.sca(0);
+
+    // Add gift tags to scene
+    gift1 --< GG.scene();
+    gift2 --< GG.scene();
+    gift3 --< GG.scene();
+    gift4 --< GG.scene();
+    gift5 --< GG.scene();
+    new gift(0) @=> gift1;
+    new gift(1) @=> gift2;
+    new gift(2) @=> gift3;
+    new gift(3) @=> gift4;
+    new gift(4) @=> gift5;
+    gift1 --> GG.scene();
+    gift2 --> GG.scene();
+    gift3 --> GG.scene();
+    gift4 --> GG.scene();
+    gift5 --> GG.scene();
+    gift1.pos(@(-1.5,-3.1,1.1));
+    gift2.pos(@(-0.9,-2.4,1.1));
+    gift3.pos(@(0.3,-2.05,1.1));
+    gift4.pos(@(0.57,-2.9,1.1));
+    gift5.pos(@(1.1,-3.1,1.1));
+
+    // // Entrance interface
+    gift1.onClick(new openGiftBox(gift1));
+    gift2.onClick(new openGiftBox(gift2));
+    gift3.onClick(new openGiftBox(gift3));
+    gift4.onClick(new openGiftBox(gift4));
+    gift5.onClick(new openGiftBox(gift5));
+    // And scale commands, of course
+    gift1.onHover(new ScaleCommand(gift1, 1.2));
+    gift1.onLeave(new ScaleCommand(gift1, 1.0));
+    gift2.onHover(new ScaleCommand(gift2, 1.2));
+    gift2.onLeave(new ScaleCommand(gift2, 1.0));
+    gift3.onHover(new ScaleCommand(gift3, 1.2));
+    gift3.onLeave(new ScaleCommand(gift3, 1.0));
+    gift4.onHover(new ScaleCommand(gift4, 1.2));
+    gift4.onLeave(new ScaleCommand(gift4, 1.0));
+    gift5.onHover(new ScaleCommand(gift5, 1.2));
+    gift5.onLeave(new ScaleCommand(gift5, 1.0));
+
+    instruct.text("Room: " + roomName);
+}
+
+fun playMusic() // play background music
+{
+    while(true)
+    {
+        1000::ms => bgm.rampUp;
+        bgm.duration() - 2000::ms => now;
+        1000::ms => bgm.rampDown;
+    }
+}
+
+// When piano interface is open
+fun pianoTime()
+{
+    while(true)
+    {
+        b => now;
+
+        100::ms => bgm.rampDown;
+
+        keyScene.sca(1);
+        actualKeys.sca(1);
+        1 => yesPiano;
+        while(yesPiano == 1)
+        {
+            GG.nextFrame() => now;
+            // mouse position
+            GG.camera().screenCoordToWorldPos(GWindow.mousePos(), 1) => vec3 mouse_pos; // get mouse world position
+
+            // mouse buttons (pre-Chodash code)
+            if(GWindow.mouseLeftDown() && isHovered(keys, mouse_pos)) 
+            {
+                spork ~keys.play(mouse_pos); // usually, when the mouse presses the key, it should sound
+            }
+            if(GWindow.mouseLeftDown() && isHovered(keys2, mouse_pos)) 
+            {
+                spork ~keys2.play(mouse_pos); // usually, when the mouse presses the key, it should sound
+            }
+            if(GWindow.mouseLeftDown() && isHovered(keys3, mouse_pos)) 
+            {
+                spork ~keys3.play(mouse_pos); // usually, when the mouse presses the key, it should sound
+            }
+        }
+        keyScene.sca(0);
+        actualKeys.sca(0);
+        GG.unregisterShred(); // this was a cool find
+    }
+}
+
 // Wait for event g to open gift card
 fun waitToOpenCard()
 {
@@ -1385,64 +1364,48 @@ fun waitToOpenGift()
     }
 }
 
+spork ~entrance();
+spork ~playMusic();
+spork ~pianoTime();
 spork ~waitToOpenCard();
 spork ~waitToOpenAudio();
 spork ~waitToOpenRecGUI();
 spork ~waitToEditGift();
 spork ~waitToOpenGift();
 
-// CHODASH: when a gift is selected...
-class openGiftBox extends Chommand
+// CHODASH: 
+
+// When the user enters a room name
+class triggerA extends Chommand
 {
-    gift @ targetGift; // the selected gift
-
-    fun @construct(gift target) { 
-        target @=> targetGift;
-    }
-
-    fun run()
-    {
-        targetGift @=> curGift;
-        
-        if (targetGift.getStatus() == "Empty") // Then let user fill in gift
-        {
-            if (inProg == 0)
-            {
-                j.broadcast();
-            }
-        }
-
-        else // Unwrap gift
-        {
-            e.broadcast();
-        }
-    }
-}
-
-// When the user opens the gift card
-class openCard extends Chommand
-{
-    fun run()
-    {
-        g.broadcast();
-    }
-}
-
-// The command for the "Leave an audiovisual gift" button
-class openRecordGUI extends Chommand
-{   
     fun void run()
     {
-        h.broadcast();
+        a.broadcast();
     }
 }
 
-// When the user opens the gift audio
-class openAudio extends Chommand
+// When the user opens the piano interface
+class triggerB extends Chommand
 {
     fun run()
     {
-        i.broadcast();
+        b.broadcast();
+    }
+}
+
+class stopPlay extends Chommand
+{
+    fun run()
+    {
+        spork ~stopPlay1();
+    }
+}
+
+class stopPlayRec extends Chommand
+{
+    fun run()
+    {
+        spork ~stopPlay2();
     }
 }
 
@@ -1471,6 +1434,70 @@ class triggerD extends Chommand
     {
         which => submit;
         d.broadcast();
+    }
+}
+
+//when a gift is selected...
+class openGiftBox extends Chommand
+{
+    gift @ targetGift; // the selected gift
+
+    fun @construct(gift target) { 
+        target @=> targetGift;
+    }
+
+    fun run()
+    {
+        targetGift @=> curGift;
+        
+        if (targetGift.getStatus() == "Empty") // Then let user fill in gift
+        {
+            if (inProg == 0)
+            {
+                j.broadcast();
+            }
+        }
+
+        else // Unwrap gift
+        {
+            e.broadcast();
+        }
+    }
+}
+
+// The command for the "discard" & "save" buttons
+class triggerBack extends Chommand
+{
+    fun void run()
+    {
+        f.broadcast();
+    }
+}
+
+// When the user opens the gift card
+class openCard extends Chommand
+{
+    fun run()
+    {
+        g.broadcast();
+    }
+}
+
+// The command for the "Leave an audiovisual gift" button
+class openRecordGUI extends Chommand
+{   
+    fun void run()
+    {
+        h.broadcast();
+    }
+}
+
+// When the user opens the gift audio
+class openAudio extends Chommand
+{
+    fun run()
+    {
+        i.broadcast();
     }
 }
 
@@ -1545,16 +1572,60 @@ class triggerStop extends Chommand
     }
 }
 
-// The command for the "discard" & "save" buttons
-class triggerBack extends Chommand
+// The command for the piano button
+class switchToPiano extends Chommand
+{
+    fun run()
+    {
+        if(yesPiano != 1) {spork ~memoToPiano();}
+    }
+}
+
+// The command for the memo button
+class switchToMemo extends Chommand
+{
+    fun run()
+    {
+        if(yesPiano == 1) {spork ~stopPlay2();}
+    }
+}
+
+// The command when "exit room is clicked"
+class exitRoom extends Chommand
 {
     fun void run()
     {
-        f.broadcast();
+        spork ~entrance();
+    }
+}
+
+// The command when the user hovers onto the room name
+class exitRoomMaybe extends Chommand
+{
+    fun void run()
+    {
+        spork ~erm();
+    }
+}
+
+// The command when the user stops hovering on the room name
+class stayRoom extends Chommand
+{
+    fun void run()
+    {
+        spork ~stayR();
     }
 }
 
 // Bind commands to buttons
+// Stray kids
+firstTF.onSubmit(new triggerA());
+labubu.onClick(new stopPlay());
+// Entrance interface
+roomExit.onClick(new exitRoom());
+roomExit.onHover(new exitRoomMaybe());
+roomExit.onLeave(new stayRoom());
+bench.onClick(new triggerB());
 // Edit gift interface
 abandon.onClick(new triggerC(0));
 wrap.onClick(new triggerC(1));
