@@ -22,6 +22,8 @@ From there, explore the game, and wrap gifts for your people. Once a gift is wra
 
 There is a piano in the scene, and you may play it by clicking on the bench in the main scene, or in the recording interface if you show the piano instead of the visualizer. You can also record playing the piano in the game as part of your audio message that is wrapped into the gift.
 
+Exit a room and enter another room by clicking the room name at the top of the main scene.
+
 To change the background music, replace assets/bgm.wav with a .wav file of your preference, and also rename it bgm.wav and place it in the assets/ directory. Or you can name the .wav file something else and change the path for background music in the chuckmas+.ck script (Line 38).
 
 To edit the formatting of the gift letter or the gift title, go to functions giftMessage() and giftTitle() in chuckmas.ck (Lines 989-1007).
