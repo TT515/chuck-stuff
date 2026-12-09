@@ -33,6 +33,7 @@ global Event j; // triggered by person editing an empty gift
 0 => global int submit; // tracks if the user submitted their changes
 0 => global int visTime; // For visualizer
 0 => global int yesPiano; // keep playing?
+0 => global int mute; // if 1, don't start bgm
 gift @ curGift; // tracks which gift was selected (probably most important line of entire script)
 LiSa temp() => dac; // Interface for recording (also very important)
 LiSa bgm("assets/bgm.wav") => dac; // background music
@@ -411,17 +412,7 @@ class gift extends Button
                 1 => hasRecording;
                 LiSa wrappedRec(recordingPath);
                 giftContent wrappedContent(wrappedMessage, wrappedRec) @=> this.content;
-
-                // Pass duration of recording into this.lisaDur
-                helloIO.open(durPath, FileIO.READ);
-                // ensure it's ok
-                if( !helloIO.good() )
-                {
-                    cherr <= "can't open file: " <= durPath <= " for reading..."
-                        <= IO.newline();
-                    me.exit();
-                }
-                helloIO.readInt(IO.FLOAT32)::ms => this.lisaDur;
+                wrappedRec.duration() => this.lisaDur;
             }
             else
             {
@@ -570,6 +561,7 @@ class gift extends Button
     // Function for opening gift audio
     fun void openGiftAudioFun()
     {
+        1 => mute;
         GPlane black2;
         black2.sca(100).posZ(1.5);
         black2.color(@(0,0,0));
@@ -587,6 +579,7 @@ class gift extends Button
         100::ms => toPlay.rampDown;
         1::second => now;
         0 => visTime;
+        0 => mute;
         100::ms => bgm.rampUp;
 
         black2 --< GG.scene();
@@ -598,6 +591,7 @@ class gift extends Button
     fun void editRecord()
     {
         // Change GUIs
+        1 => mute;
         giftGUI --< GG.scene(); 
         recordGUI --> GG.scene();
         0 => isRecording;
@@ -657,6 +651,7 @@ class gift extends Button
         recordGUI --< GG.scene();
         0 => yesPiano; // in case piano is there, get rid of it
         giftGUI --> GG.scene(); 
+        0 => mute;
         300::ms => bgm.rampUp;
         1::second => now;
         0 => isRecording;
@@ -687,7 +682,7 @@ GMesh sprite(new PlaneGeometry, sprite_material) --> GG.scene();
 sprite.sca(6.6);
 sprite.posZ(-20);
 
-// GGens (cry)
+// 300 lines of GGens (cry)
 // Let the user enter room name first
 GGen enterPage --> GG.scene();
 GCube firstBox --> enterPage;
@@ -1049,6 +1044,7 @@ fun triggerR()
         // Transition to recording: countdown
         2 => isRecording;
         0 => stop;
+        1 => mute;
         300::ms => bgm.rampDown;
         countdown.text("3");
         countdown.sca(2.5);
@@ -1098,6 +1094,7 @@ fun triggerR()
 fun playTemp()
 {
     100::ms => bgm.rampDown;
+    1 => mute;
     // Transition into playback mode
     sndpeekLiveBox --> GG.scene();
 
@@ -1150,6 +1147,7 @@ fun memoToPiano()
 {
     1 => yesPiano;
     sndpeek.sca(0);
+    1 => mute;
     100::ms => bgm.rampDown;
     actualKeys.sca(1);
     pianoCubeIn.color(@(0.4,0.4,0.4));
@@ -1196,6 +1194,7 @@ fun stayR()
 fun stopPlay1()
 {
     0 => yesPiano;
+    0 => mute;
     100::ms => bgm.rampUp;
 }
 
@@ -1265,9 +1264,13 @@ fun playMusic() // play background music
 {
     while(true)
     {
-        1000::ms => bgm.rampUp;
-        bgm.duration() - 2000::ms => now;
-        1000::ms => bgm.rampDown;
+        if(mute == 1) {100::ms => now;}
+        else
+        {
+            1000::ms => bgm.rampUp;
+            bgm.duration() - 2000::ms => now;
+            1000::ms => bgm.rampDown;
+        }
     }
 }
 
@@ -1278,6 +1281,7 @@ fun pianoTime()
     {
         b => now;
 
+        1 => mute;
         100::ms => bgm.rampDown;
 
         keyScene.sca(1);
@@ -1305,6 +1309,7 @@ fun pianoTime()
         }
         keyScene.sca(0);
         actualKeys.sca(0);
+        0 => mute;
         GG.unregisterShred(); // this was a cool find
     }
 }
